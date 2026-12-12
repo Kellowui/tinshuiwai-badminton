@@ -23,10 +23,33 @@ const TARGET_VENUES = [
 
 const API_URL = '/api/badminton';
 
-function formatDate(dateStr: string) {
+function getDateKey(date: Date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function getNextSevenDates() {
+  const dates: string[] = [];
+  const today = new Date();
+
+  for (let offset = 0; offset < 7; offset += 1) {
+    const date = new Date(today);
+    date.setDate(today.getDate() + offset);
+    dates.push(getDateKey(date));
+  }
+
+  return dates;
+}
+
+function formatGridDate(dateStr: string) {
   const d = new Date(dateStr + 'T00:00:00');
   const weekdays = ['日', '一', '二', '三', '四', '五', '六'];
-  return `${dateStr}（${weekdays[d.getDay()]}）`;
+  return {
+    monthDay: `${d.getMonth() + 1}/${d.getDate()}`,
+    weekday: `星期${weekdays[d.getDay()]}`,
+  };
 }
 
 async function fetchCourtsFromApi(): Promise<Session[]> {
@@ -44,7 +67,6 @@ export default function Home() {
   const [data, setData] = useState<Session[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [selectedDate, setSelectedDate] = useState<string>('');
   const [selectedVenue, setSelectedVenue] = useState<string>('全部');
   const [lastUpdated, setLastUpdated] = useState<string>('');
 
@@ -95,46 +117,46 @@ export default function Home() {
     };
   }, []);
 
-  const dates = useMemo(() => {
-    const set = new Set(data.map((d) => d.Available_Date));
-    return Array.from(set).sort();
-  }, [data]);
-
-  // 取代原本的第二個 useEffect：若尚未選擇日期或所選日期已無資料，自動取第一個可用日期
-  const activeDate = useMemo(() => {
-    if (selectedDate && dates.includes(selectedDate)) return selectedDate;
-    return dates[0] || '';
-  }, [selectedDate, dates]);
+  const dates = useMemo(() => getNextSevenDates(), []);
 
   const filtered = useMemo(() => {
     return data
       .filter((d) => {
-        if (activeDate && d.Available_Date !== activeDate) return false;
+        if (!dates.includes(d.Available_Date)) return false;
         if (selectedVenue !== '全部' && !d.Venue_Name_TC.includes(selectedVenue))
           return false;
         return true;
       })
       .sort((a, b) => {
+        if (a.Available_Date !== b.Available_Date)
+          return a.Available_Date.localeCompare(b.Available_Date);
         if (a.Venue_Name_TC !== b.Venue_Name_TC)
           return a.Venue_Name_TC.localeCompare(b.Venue_Name_TC, 'zh-HK');
         return a.Session_Start_Time.localeCompare(b.Session_Start_Time);
       });
-  }, [data, activeDate, selectedVenue]);
+  }, [data, dates, selectedVenue]);
 
-  const groupedByVenue = useMemo(() => {
-    const map = new Map<string, Session[]>();
+  const groupedByDate = useMemo(() => {
+    const map = new Map<string, Map<string, Session[]>>();
+    for (const date of dates) {
+      map.set(date, new Map());
+    }
+
     for (const item of filtered) {
-      const key = item.Venue_Name_TC;
-      if (!map.has(key)) map.set(key, []);
-      map.get(key)!.push(item);
+      const venues = map.get(item.Available_Date);
+      if (!venues) continue;
+      if (!venues.has(item.Venue_Name_TC)) {
+        venues.set(item.Venue_Name_TC, []);
+      }
+      venues.get(item.Venue_Name_TC)!.push(item);
     }
     return map;
-  }, [filtered]);
+  }, [dates, filtered]);
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 to-emerald-50">
       <header className="bg-emerald-700 text-white shadow-lg">
-        <div className="max-w-5xl mx-auto px-4 py-5">
+        <div className="max-w-[1600px] mx-auto px-4 py-5">
           <h1 className="text-2xl md:text-3xl font-bold tracking-tight">
             🏸 天水圍羽毛球場空位
           </h1>
@@ -144,27 +166,9 @@ export default function Home() {
         </div>
       </header>
 
-      <main className="max-w-5xl mx-auto px-4 py-6">
+      <main className="max-w-[1600px] mx-auto px-4 py-6">
         <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 mb-6">
           <div className="flex flex-wrap gap-4 items-end">
-            <div className="flex-1 min-w-[140px]">
-              <label className="block text-sm font-medium text-slate-600 mb-1">
-                日期
-              </label>
-              <select
-                value={activeDate}
-                onChange={(e) => setSelectedDate(e.target.value)}
-                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
-              >
-                {dates.length === 0 && <option value="">暫無資料</option>}
-                {dates.map((d) => (
-                  <option key={d} value={d}>
-                    {formatDate(d)}
-                  </option>
-                ))}
-              </select>
-            </div>
-
             <div className="flex-1 min-w-[140px]">
               <label className="block text-sm font-medium text-slate-600 mb-1">
                 場館
@@ -215,66 +219,77 @@ export default function Home() {
               重試
             </button>
           </div>
-        ) : filtered.length === 0 ? (
-          <div className="bg-white rounded-xl border border-slate-200 p-10 text-center text-slate-500">
-            <p className="text-lg">😔 所選條件暫無可租用時段</p>
-            <p className="text-sm mt-2">
-              試試換另一天，或到{' '}
-              <a
-                href="https://www.smartplay.lcsd.gov.hk"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-emerald-600 underline"
-              >
-                康體通
-              </a>{' '}
-              查詢更多
-            </p>
-          </div>
         ) : (
-          <div className="space-y-5">
-            {Array.from(groupedByVenue.entries()).map(([venue, sessions]) => {
-              const first = sessions[0];
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
+            {dates.map((date) => {
+              const venues = groupedByDate.get(date) ?? new Map<string, Session[]>();
+              const dateLabel = formatGridDate(date);
+              const sessionCount = Array.from(venues.values()).reduce(
+                (count, sessions) => count + sessions.length,
+                0
+              );
+
               return (
-                <div
-                  key={venue}
-                  className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden"
+                <section
+                  key={date}
+                  className="min-h-[220px] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm"
                 >
-                  <div className="bg-slate-50 px-4 py-3 border-b border-slate-200">
-                    <h2 className="font-semibold text-slate-800 text-lg">
-                      {venue}
-                    </h2>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      {first.Venue_Address_TC} · ☎ {first['Venue_Phone_No.']}
-                    </p>
-                  </div>
-                  <div className="p-4">
-                    <div className="flex flex-wrap gap-2">
-                      {sessions.map((s, i) => {
-                        const courts = parseInt(s.Available_Courts, 10);
-                        const isPlenty = courts >= 4;
-                        return (
-                          <div
-                            key={`${s.Session_Start_Time}-${i}`}
-                            className={`rounded-lg px-3 py-2 text-sm border ${
-                              isPlenty
-                                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                                : 'bg-amber-50 border-amber-200 text-amber-900'
-                            }`}
-                          >
-                            <span className="font-medium">
-                              {s.Session_Start_Time.slice(0, 5)}–
-                              {s.Session_End_Time.slice(0, 5)}
-                            </span>
-                            <span className="ml-2 text-xs font-semibold">
-                              剩 {courts} 場
-                            </span>
-                          </div>
-                        );
-                      })}
+                  <div className="border-b border-slate-200 bg-slate-50 px-3 py-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <p className="text-lg font-bold text-slate-800">
+                          {dateLabel.monthDay}
+                        </p>
+                        <p className="text-xs text-slate-500">
+                          {dateLabel.weekday}
+                        </p>
+                      </div>
+                      <span className="rounded-full bg-emerald-100 px-2 py-1 text-xs font-semibold text-emerald-700">
+                        {sessionCount} 時段
+                      </span>
                     </div>
                   </div>
-                </div>
+
+                  <div className="space-y-3 p-3">
+                    {venues.size === 0 ? (
+                      <p className="py-6 text-center text-sm text-slate-400">
+                        暫無可租用時段
+                      </p>
+                    ) : (
+                      Array.from(venues.entries()).map(([venue, sessions]) => (
+                        <div key={venue}>
+                          <h2 className="mb-2 text-sm font-semibold leading-tight text-slate-800">
+                            {venue}
+                          </h2>
+                          <div className="space-y-1.5">
+                            {sessions.map((session, index) => {
+                              const courts = parseInt(session.Available_Courts, 10);
+                              const isPlenty = courts >= 4;
+                              return (
+                                <div
+                                  key={`${session.Session_Start_Time}-${index}`}
+                                  className={`rounded-lg border px-2 py-2 text-xs ${
+                                    isPlenty
+                                      ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                                      : 'border-amber-200 bg-amber-50 text-amber-900'
+                                  }`}
+                                >
+                                  <p className="font-semibold">
+                                    {session.Session_Start_Time.slice(0, 5)}–
+                                    {session.Session_End_Time.slice(0, 5)}
+                                  </p>
+                                  <p className="mt-0.5 text-[11px] font-medium">
+                                    剩 {courts} 場
+                                  </p>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </section>
               );
             })}
           </div>
