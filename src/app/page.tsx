@@ -55,7 +55,7 @@ function formatGridDate(dateStr: string) {
 }
 
 async function fetchCourtsFromApi(): Promise<Session[]> {
-  const res = await fetch(API_URL, { cache: 'no-store' });
+  const res = await fetch(API_URL);
   if (!res.ok) throw new Error('無法取得資料');
   const json: Session[] = await res.json();
   return json.filter(

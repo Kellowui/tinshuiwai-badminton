@@ -1,5 +1,8 @@
 import { NextResponse } from 'next/server';
 
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
 const UPSTREAM =
   'https://data.smartplay.lcsd.gov.hk/rest/cms/api/v1/publ/contents/open-data/badminton/file';
 
@@ -51,11 +54,11 @@ async function fetchUpstreamData() {
     for (let attempt = 1; attempt <= 2; attempt += 1) {
       try {
         const res = await fetch(UPSTREAM, {
-          cache: 'no-store',
+          next: { revalidate: CACHE_TTL_MS / 1000 },
           headers: {
             Accept: 'application/json',
           },
-          signal: AbortSignal.timeout(20_000),
+          signal: AbortSignal.timeout(7_000),
         });
 
         if (!res.ok) {
@@ -216,7 +219,7 @@ export async function GET(request: Request) {
     return NextResponse.json(filtered, {
       headers: {
         'Cache-Control':
-          'public, s-maxage=60, max-age=30, stale-while-revalidate=240',
+          'public, s-maxage=300, max-age=60, stale-while-revalidate=600',
       },
     });
   } catch (e) {
