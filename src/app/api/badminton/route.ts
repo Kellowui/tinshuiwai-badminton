@@ -46,37 +46,46 @@ async function fetchUpstreamData() {
   if (upstreamRefresh) return upstreamRefresh;
 
   upstreamRefresh = (async () => {
-    try {
-      const res = await fetch(UPSTREAM, {
-        cache: 'no-store',
-        headers: {
-          Accept: 'application/json',
-        },
-        signal: AbortSignal.timeout(15_000),
-      });
+    let lastError: unknown;
 
-      if (!res.ok) {
-        throw new Error(`Upstream error: ${res.status}`);
+    for (let attempt = 1; attempt <= 2; attempt += 1) {
+      try {
+        const res = await fetch(UPSTREAM, {
+          cache: 'no-store',
+          headers: {
+            Accept: 'application/json',
+          },
+          signal: AbortSignal.timeout(20_000),
+        });
+
+        if (!res.ok) {
+          throw new Error(`Upstream error: ${res.status}`);
+        }
+
+        const data: unknown = await res.json();
+        const records = Array.isArray(data)
+          ? (data as BadmintonCourtSlot[])
+          : [];
+
+        upstreamCache = {
+          data: records,
+          expiresAt: Date.now() + CACHE_TTL_MS,
+        };
+
+        return records;
+      } catch (error) {
+        lastError = error;
+        if (attempt < 2) {
+          await new Promise((resolve) => setTimeout(resolve, 500));
+        }
       }
-
-      const data: unknown = await res.json();
-      const records = Array.isArray(data)
-        ? (data as BadmintonCourtSlot[])
-        : [];
-
-      upstreamCache = {
-        data: records,
-        expiresAt: Date.now() + CACHE_TTL_MS,
-      };
-
-      return records;
-    } catch (error) {
-      if (upstreamCache) {
-        console.error('Using cached badminton data:', error);
-        return upstreamCache.data;
-      }
-      throw error;
     }
+
+    if (upstreamCache) {
+      console.error('Using cached badminton data:', lastError);
+      return upstreamCache.data;
+    }
+    throw lastError;
   })();
 
   try {
@@ -142,10 +151,7 @@ function getNextSevenDateKeys() {
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
-    const forceRefresh = searchParams.has('_refresh');
-    const data = forceRefresh
-      ? await fetchUpstreamData()
-      : await getUpstreamData();
+    const data = await getUpstreamData();
     const district = searchParams.get('district');
     const venues = searchParams.get('venues');
     const requestedVenues = venues
@@ -214,10 +220,10 @@ export async function GET(request: Request) {
       },
     });
   } catch (e) {
-    console.error(e);
+    console.error('Badminton API failure:', e);
     return NextResponse.json(
-      { error: 'Failed to fetch data' },
-      { status: 500 }
+      { error: '康體通資料暫時無法取得，請稍後重試' },
+      { status: 502, headers: { 'Cache-Control': 'no-store' } }
     );
   }
 }
