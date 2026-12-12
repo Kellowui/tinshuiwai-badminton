@@ -21,7 +21,9 @@ const TARGET_VENUES = [
   '天暉路體育館',
 ];
 
-const API_URL = '/api/badminton';
+const API_URL =
+  '/api/badminton?venues=' +
+  encodeURIComponent(TARGET_VENUES.join(','));
 
 function getDateKey(date: Date) {
   const year = date.getFullYear();
@@ -52,8 +54,13 @@ function formatGridDate(dateStr: string) {
   };
 }
 
-async function fetchCourtsFromApi(): Promise<Session[]> {
-  const res = await fetch(API_URL, { cache: 'no-store' });
+async function fetchCourtsFromApi(forceRefresh = false): Promise<Session[]> {
+  const url = forceRefresh
+    ? `${API_URL}&_refresh=${Date.now()}`
+    : API_URL;
+  const res = await fetch(url, {
+    cache: forceRefresh ? 'reload' : 'default',
+  });
   if (!res.ok) throw new Error('無法取得資料');
   const json: Session[] = await res.json();
   return json.filter(
@@ -75,7 +82,7 @@ export default function Home() {
     setLoading(true);
     setError(null);
     try {
-      const filtered = await fetchCourtsFromApi();
+      const filtered = await fetchCourtsFromApi(true);
       setData(filtered);
       setLastUpdated(new Date().toLocaleString('zh-HK'));
     } catch (e) {
@@ -109,7 +116,7 @@ export default function Home() {
     };
 
     run();
-    const timer = setInterval(run, 3 * 60 * 1000);
+    const timer = setInterval(run, 60 * 1000);
 
     return () => {
       ignore = true;

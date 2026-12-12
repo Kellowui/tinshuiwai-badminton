@@ -10,6 +10,8 @@ const TARGET_VENUES = [
   '天暉路體育館',
 ];
 
+const YUEN_LONG_DISTRICT_NAMES = new Set(['元朗區', 'Yuen Long']);
+
 // 根據康文署 API 回傳欄位定義介面，取代 any
 interface BadmintonCourtSlot {
   District_Name_EN?: string;
@@ -31,39 +33,184 @@ interface BadmintonCourtSlot {
   Available_Courts?: string;
 }
 
-export const dynamic = 'force-dynamic';
-export const revalidate = 0;
+const CACHE_TTL_MS = 5 * 60 * 1000;
 
-export async function GET() {
-  try {
-    const res = await fetch(UPSTREAM, {
-      cache: 'no-store',
-      headers: {
-        Accept: 'application/json',
-        'User-Agent':
-          'Mozilla/5.0 (compatible; TinShuiWaiBadminton/1.0; +https://github.com)',
-      },
-    });
+let upstreamCache: {
+  data: BadmintonCourtSlot[];
+  expiresAt: number;
+} | null = null;
 
-    if (!res.ok) {
-      return NextResponse.json(
-        { error: `Upstream error: ${res.status}` },
-        { status: 502 }
-      );
+let upstreamRefresh: Promise<BadmintonCourtSlot[]> | null = null;
+
+async function fetchUpstreamData() {
+  if (upstreamRefresh) return upstreamRefresh;
+
+  upstreamRefresh = (async () => {
+    try {
+      const res = await fetch(UPSTREAM, {
+        cache: 'no-store',
+        headers: {
+          Accept: 'application/json',
+        },
+        signal: AbortSignal.timeout(15_000),
+      });
+
+      if (!res.ok) {
+        throw new Error(`Upstream error: ${res.status}`);
+      }
+
+      const data: unknown = await res.json();
+      const records = Array.isArray(data)
+        ? (data as BadmintonCourtSlot[])
+        : [];
+
+      upstreamCache = {
+        data: records,
+        expiresAt: Date.now() + CACHE_TTL_MS,
+      };
+
+      return records;
+    } catch (error) {
+      if (upstreamCache) {
+        console.error('Using cached badminton data:', error);
+        return upstreamCache.data;
+      }
+      throw error;
     }
+  })();
 
-    const data: unknown = await res.json();
+  try {
+    return await upstreamRefresh;
+  } finally {
+    upstreamRefresh = null;
+  }
+}
 
-    // Only keep Tin Shui Wai venues with available courts
+async function getUpstreamData() {
+  if (upstreamCache && Date.now() < upstreamCache.expiresAt) {
+    return upstreamCache.data;
+  }
+
+  if (upstreamCache) {
+    void fetchUpstreamData().catch((error) => {
+      console.error('Background badminton refresh failed:', error);
+    });
+    return upstreamCache.data;
+  }
+
+  return fetchUpstreamData();
+}
+
+function getNextSevenDateKeys() {
+  const today = new Date();
+  const formatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Hong_Kong',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+  const parts = formatter.formatToParts(today);
+  const year = parts.find((part) => part.type === 'year')?.value;
+  const month = parts.find((part) => part.type === 'month')?.value;
+  const day = parts.find((part) => part.type === 'day')?.value;
+
+  if (!year || !month || !day) return [];
+
+  const hongKongToday = new Date(`${year}-${month}-${day}T12:00:00+08:00`);
+  const dates: string[] = [];
+
+  for (let offset = 0; offset < 7; offset += 1) {
+    const date = new Date(hongKongToday);
+    date.setDate(hongKongToday.getDate() + offset);
+    const dateParts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Hong_Kong',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(date);
+    const dateYear = dateParts.find((part) => part.type === 'year')?.value;
+    const dateMonth = dateParts.find((part) => part.type === 'month')?.value;
+    const dateDay = dateParts.find((part) => part.type === 'day')?.value;
+    if (dateYear && dateMonth && dateDay) {
+      dates.push(`${dateYear}-${dateMonth}-${dateDay}`);
+    }
+  }
+
+  return dates;
+}
+
+export async function GET(request: Request) {
+  try {
+    const { searchParams } = new URL(request.url);
+    const forceRefresh = searchParams.has('_refresh');
+    const data = forceRefresh
+      ? await fetchUpstreamData()
+      : await getUpstreamData();
+    const district = searchParams.get('district');
+    const venues = searchParams.get('venues');
+    const requestedVenues = venues
+      ?.split(',')
+      .map((venue) => venue.trim())
+      .filter(Boolean);
+    const dates = new Set(getNextSevenDateKeys());
+
+    // Filter at the API boundary so the browser only receives relevant rows.
     const filtered = (Array.isArray(data) ? (data as BadmintonCourtSlot[]) : []).filter(
-      (item) =>
-        TARGET_VENUES.some((v) => item.Venue_Name_TC?.includes(v)) &&
-        parseInt(item.Available_Courts || '0', 10) > 0
+      (item) => {
+        if (parseInt(item.Available_Courts || '0', 10) <= 0) return false;
+        if (!item.Available_Date || !dates.has(item.Available_Date)) return false;
+
+        if (district) {
+          const isYuenLongRequest =
+            YUEN_LONG_DISTRICT_NAMES.has(district);
+          const isYuenLongItem =
+            YUEN_LONG_DISTRICT_NAMES.has(item.District_Name_TC || '') ||
+            YUEN_LONG_DISTRICT_NAMES.has(item.District_Name_EN || '');
+
+          if (
+            (isYuenLongRequest && !isYuenLongItem) ||
+            (!isYuenLongRequest &&
+              item.District_Name_TC !== district &&
+              item.District_Name_EN !== district)
+          ) {
+            return false;
+          }
+        } else if (
+          requestedVenues?.length
+        ) {
+          if (
+            !requestedVenues.some((venue) =>
+              item.Venue_Name_TC?.includes(venue)
+            )
+          ) {
+            return false;
+          }
+        } else if (
+          !TARGET_VENUES.some((venue) =>
+            item.Venue_Name_TC?.includes(venue)
+          )
+        ) {
+          return false;
+        }
+
+        if (district && requestedVenues?.length) {
+          if (
+            !requestedVenues.some((venue) =>
+              item.Venue_Name_TC?.includes(venue)
+            )
+          ) {
+            return false;
+          }
+        }
+
+        return true;
+      }
     );
 
     return NextResponse.json(filtered, {
       headers: {
-        'Cache-Control': 'no-store, max-age=0',
+        'Cache-Control':
+          'public, s-maxage=60, max-age=30, stale-while-revalidate=240',
       },
     });
   } catch (e) {
