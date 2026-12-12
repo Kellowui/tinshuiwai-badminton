@@ -1,12 +1,12 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 
 interface Session {
   District_Name_TC: string;
   Venue_Name_TC: string;
   Venue_Address_TC: string;
-  "Venue_Phone_No.": string;
+  'Venue_Phone_No.': string;
   Facility_Location_Name_TC: string;
   Available_Date: string;
   Session_Start_Time: string;
@@ -29,6 +29,17 @@ function formatDate(dateStr: string) {
   return `${dateStr}（${weekdays[d.getDay()]}）`;
 }
 
+async function fetchCourtsFromApi(): Promise<Session[]> {
+  const res = await fetch(API_URL, { cache: 'no-store' });
+  if (!res.ok) throw new Error('無法取得資料');
+  const json: Session[] = await res.json();
+  return json.filter(
+    (item) =>
+      TARGET_VENUES.some((v) => item.Venue_Name_TC?.includes(v)) &&
+      parseInt(item.Available_Courts || '0', 10) > 0
+  );
+}
+
 export default function Home() {
   const [data, setData] = useState<Session[]>([]);
   const [loading, setLoading] = useState(true);
@@ -37,18 +48,12 @@ export default function Home() {
   const [selectedVenue, setSelectedVenue] = useState<string>('全部');
   const [lastUpdated, setLastUpdated] = useState<string>('');
 
-  const fetchData = async () => {
+  // 供「重新整理」與「重試」按鈕呼叫
+  const handleRefresh = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(API_URL, { cache: 'no-store' });
-      if (!res.ok) throw new Error('無法取得資料');
-      const json: Session[] = await res.json();
-      const filtered = json.filter(
-        (item) =>
-          TARGET_VENUES.some((v) => item.Venue_Name_TC?.includes(v)) &&
-          parseInt(item.Available_Courts || '0', 10) > 0
-      );
+      const filtered = await fetchCourtsFromApi();
       setData(filtered);
       setLastUpdated(new Date().toLocaleString('zh-HK'));
     } catch (e) {
@@ -56,12 +61,38 @@ export default function Home() {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
+  // 初始載入與定時輪詢（符合 react-hooks/set-state-in-effect 規範）
   useEffect(() => {
-    fetchData();
-    const timer = setInterval(fetchData, 3 * 60 * 1000);
-    return () => clearInterval(timer);
+    let ignore = false;
+
+    const run = async () => {
+      try {
+        const filtered = await fetchCourtsFromApi();
+        if (!ignore) {
+          setData(filtered);
+          setError(null);
+          setLastUpdated(new Date().toLocaleString('zh-HK'));
+        }
+      } catch (e) {
+        if (!ignore) {
+          setError(e instanceof Error ? e.message : '載入失敗');
+        }
+      } finally {
+        if (!ignore) {
+          setLoading(false);
+        }
+      }
+    };
+
+    run();
+    const timer = setInterval(run, 3 * 60 * 1000);
+
+    return () => {
+      ignore = true;
+      clearInterval(timer);
+    };
   }, []);
 
   const dates = useMemo(() => {
@@ -69,16 +100,16 @@ export default function Home() {
     return Array.from(set).sort();
   }, [data]);
 
-  useEffect(() => {
-    if (dates.length > 0 && !selectedDate) {
-      setSelectedDate(dates[0]);
-    }
-  }, [dates, selectedDate]);
+  // 取代原本的第二個 useEffect：若尚未選擇日期或所選日期已無資料，自動取第一個可用日期
+  const activeDate = useMemo(() => {
+    if (selectedDate && dates.includes(selectedDate)) return selectedDate;
+    return dates[0] || '';
+  }, [selectedDate, dates]);
 
   const filtered = useMemo(() => {
     return data
       .filter((d) => {
-        if (selectedDate && d.Available_Date !== selectedDate) return false;
+        if (activeDate && d.Available_Date !== activeDate) return false;
         if (selectedVenue !== '全部' && !d.Venue_Name_TC.includes(selectedVenue))
           return false;
         return true;
@@ -88,7 +119,7 @@ export default function Home() {
           return a.Venue_Name_TC.localeCompare(b.Venue_Name_TC, 'zh-HK');
         return a.Session_Start_Time.localeCompare(b.Session_Start_Time);
       });
-  }, [data, selectedDate, selectedVenue]);
+  }, [data, activeDate, selectedVenue]);
 
   const groupedByVenue = useMemo(() => {
     const map = new Map<string, Session[]>();
@@ -121,7 +152,7 @@ export default function Home() {
                 日期
               </label>
               <select
-                value={selectedDate}
+                value={activeDate}
                 onChange={(e) => setSelectedDate(e.target.value)}
                 className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
               >
@@ -153,7 +184,7 @@ export default function Home() {
             </div>
 
             <button
-              onClick={fetchData}
+              onClick={handleRefresh}
               disabled={loading}
               className="bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-400 text-white px-5 py-2 rounded-lg text-sm font-medium transition-colors"
             >
@@ -178,7 +209,7 @@ export default function Home() {
             <p className="font-medium">載入失敗</p>
             <p className="text-sm mt-1">{error}</p>
             <button
-              onClick={fetchData}
+              onClick={handleRefresh}
               className="mt-3 text-sm underline hover:no-underline"
             >
               重試
@@ -214,7 +245,7 @@ export default function Home() {
                       {venue}
                     </h2>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      {first.Venue_Address_TC} · ☎ {first["Venue_Phone_No."]}
+                      {first.Venue_Address_TC} · ☎ {first['Venue_Phone_No.']}
                     </p>
                   </div>
                   <div className="p-4">
@@ -227,15 +258,16 @@ export default function Home() {
                             key={`${s.Session_Start_Time}-${i}`}
                             className={`rounded-lg px-3 py-2 text-sm border ${
                               isPlenty
-                                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                                : 'bg-amber-50 border-amber-200 text-amber-800'
+                                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                                : 'bg-amber-50 border-amber-200 text-amber-900'
                             }`}
                           >
                             <span className="font-medium">
-                              {s.Session_Start_Time}–{s.Session_End_Time}
+                              {s.Session_Start_Time.slice(0, 5)}–
+                              {s.Session_End_Time.slice(0, 5)}
                             </span>
-                            <span className="ml-2 text-xs opacity-80">
-                              {courts} 場
+                            <span className="ml-2 text-xs font-semibold">
+                              剩 {courts} 場
                             </span>
                           </div>
                         );
@@ -247,33 +279,6 @@ export default function Home() {
             })}
           </div>
         )}
-
-        <div className="mt-8 text-center text-xs text-slate-400 space-y-1">
-          <p>
-            資料來源：{' '}
-            <a
-              href="https://data.gov.hk"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline"
-            >
-              data.gov.hk
-            </a>{' '}
-            康文署開放數據
-          </p>
-          <p>
-            實際租場請前往{' '}
-            <a
-              href="https://www.smartplay.lcsd.gov.hk"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline"
-            >
-              康體通 SmartPLAY
-            </a>
-          </p>
-          <p className="pt-1">本網站僅供查詢，與康文署無關</p>
-        </div>
       </main>
     </div>
   );

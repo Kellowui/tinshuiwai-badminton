@@ -10,6 +10,27 @@ const TARGET_VENUES = [
   '天暉路體育館',
 ];
 
+// 根據康文署 API 回傳欄位定義介面，取代 any
+interface BadmintonCourtSlot {
+  District_Name_EN?: string;
+  District_Name_TC?: string;
+  Venue_Name_EN?: string;
+  Venue_Name_TC?: string;
+  Venue_Address_EN?: string;
+  Venue_Address_TC?: string;
+  'Venue_Phone_No.'?: string;
+  Venue_Longitude?: string;
+  Venue_Latitude?: string;
+  Facility_Type_Name_EN?: string;
+  Facility_Type_Name_TC?: string;
+  Facility_Location_Name_EN?: string;
+  Facility_Location_Name_TC?: string;
+  Available_Date?: string;
+  Session_Start_Time?: string;
+  Session_End_Time?: string;
+  Available_Courts?: string;
+}
+
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
@@ -31,11 +52,11 @@ export async function GET() {
       );
     }
 
-    const data = await res.json();
+    const data: unknown = await res.json();
 
     // Only keep Tin Shui Wai venues with available courts
-    const filtered = (Array.isArray(data) ? data : []).filter(
-      (item: any) =>
+    const filtered = (Array.isArray(data) ? (data as BadmintonCourtSlot[]) : []).filter(
+      (item) =>
         TARGET_VENUES.some((v) => item.Venue_Name_TC?.includes(v)) &&
         parseInt(item.Available_Courts || '0', 10) > 0
     );
