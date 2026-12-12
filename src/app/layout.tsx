@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import './globals.css';
+import { Analytics } from "@vercel/analytics/next"
 
 export const metadata: Metadata = {
   title: '天水圍羽毛球場空位查詢',
@@ -13,6 +14,7 @@ export default function RootLayout({
 }) {
   return (
     <html lang="zh-HK">
+      <Analytics/>
       <body className="antialiased">{children}</body>
     </html>
   );
