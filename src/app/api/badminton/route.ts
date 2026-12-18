@@ -1,5 +1,4 @@
 import { NextResponse } from 'next/server';
-import fallbackData from '../../../../public/badminton.json';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -38,9 +37,6 @@ interface BadmintonCourtSlot {
 }
 
 const CACHE_TTL_MS = 5 * 60 * 1000;
-const FALLBACK_DATA = Array.isArray(fallbackData)
-  ? (fallbackData as BadmintonCourtSlot[])
-  : [];
 
 let upstreamCache: {
   data: BadmintonCourtSlot[];
@@ -48,13 +44,6 @@ let upstreamCache: {
 } | null = null;
 
 let upstreamRefresh: Promise<BadmintonCourtSlot[]> | null = null;
-
-if (FALLBACK_DATA.length > 0) {
-  upstreamCache = {
-    data: FALLBACK_DATA,
-    expiresAt: 0,
-  };
-}
 
 async function fetchUpstreamData() {
   if (upstreamRefresh) return upstreamRefresh;
