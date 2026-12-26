@@ -87,7 +87,6 @@ interface LiveAuth {
   cookieHeader: string;
   deviceTraceId: string;
   expiresAt: number;
-  forwardedFor?: string;
 }
 
 interface FetchResult {
@@ -136,7 +135,7 @@ function getCookieHeader(headers: Headers) {
   return cookieHeader;
 }
 
-async function getLiveAuth(forwardedFor?: string) {
+async function getLiveAuth() {
   if (liveAuth && Date.now() < liveAuth.expiresAt) {
     return liveAuth;
   }
@@ -145,7 +144,6 @@ async function getLiveAuth(forwardedFor?: string) {
     headers: {
       Accept: 'text/html',
       'User-Agent': SMARTPLAY_REQUEST_HEADERS['User-Agent'],
-      ...(forwardedFor ? { 'X-Forwarded-For': forwardedFor } : {}),
     },
     cache: 'no-store',
   });
@@ -161,7 +159,6 @@ async function getLiveAuth(forwardedFor?: string) {
       ...SMARTPLAY_REQUEST_HEADERS,
       Cookie: cookieHeader,
       'Content-Type': 'application/json',
-      ...(forwardedFor ? { 'X-Forwarded-For': forwardedFor } : {}),
     },
     body: '{}',
     cache: 'no-store',
@@ -187,7 +184,6 @@ async function getLiveAuth(forwardedFor?: string) {
     cookieHeader,
     deviceTraceId,
     expiresAt: Date.now() + 55_000,
-    forwardedFor,
   };
 
   return liveAuth;
@@ -244,9 +240,6 @@ async function fetchLiveDate(date: string, auth: LiveAuth) {
       ...SMARTPLAY_REQUEST_HEADERS,
       Cookie: auth.cookieHeader,
       'X-Device-Trace-Id': auth.deviceTraceId,
-      ...(auth.forwardedFor
-        ? { 'X-Forwarded-For': auth.forwardedFor }
-        : {}),
     },
     cache: 'no-store',
   });
@@ -267,13 +260,13 @@ async function fetchLiveDate(date: string, auth: LiveAuth) {
   return transformLiveData(payload.data, date);
 }
 
-async function fetchLiveData(forwardedFor?: string) {
+async function fetchLiveData() {
   const dates = getNextSevenDateKeys();
   let lastError: unknown;
 
   for (let attempt = 1; attempt <= 2; attempt += 1) {
     try {
-      const auth = await getLiveAuth(forwardedFor);
+      const auth = await getLiveAuth();
       const results = await Promise.all(
         dates.map((date) => fetchLiveDate(date, auth))
       );
@@ -313,13 +306,13 @@ async function fetchOpenData() {
   return data as BadmintonCourtSlot[];
 }
 
-async function fetchUpstreamData(forwardedFor?: string) {
+async function fetchUpstreamData() {
   if (upstreamRefresh) return upstreamRefresh;
 
   upstreamRefresh = (async () => {
     try {
       return {
-        data: await fetchLiveData(forwardedFor),
+        data: await fetchLiveData(),
         source: 'live',
       };
     } catch (error) {
@@ -338,8 +331,8 @@ async function fetchUpstreamData(forwardedFor?: string) {
   }
 }
 
-async function getUpstreamData(forwardedFor?: string) {
-  return fetchUpstreamData(forwardedFor);
+async function getUpstreamData() {
+  return fetchUpstreamData();
 }
 
 function getNextSevenDateKeys() {
@@ -383,11 +376,7 @@ function getNextSevenDateKeys() {
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
-    const forwardedFor = request.headers
-      .get('x-forwarded-for')
-      ?.split(',')[0]
-      ?.trim();
-    const result = await getUpstreamData(forwardedFor);
+    const result = await getUpstreamData();
     const district = searchParams.get('district');
     const venues = searchParams.get('venues');
     const requestedVenues = venues
