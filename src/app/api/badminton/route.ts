@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 export const preferredRegion = ['iad1'];
+export const maxDuration = 30;
 
 const UPSTREAM =
   'https://data.smartplay.lcsd.gov.hk/rest/cms/api/v1/publ/contents/open-data/badminton/file';
@@ -293,7 +294,7 @@ async function fetchOpenData() {
         'Mozilla/5.0 (compatible; TinShuiWaiBadminton/1.0)',
     },
     cache: 'no-store',
-    signal: AbortSignal.timeout(7_000),
+    signal: AbortSignal.timeout(25_000),
   });
 
   if (!response.ok) {
