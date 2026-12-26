@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-export const preferredRegion = ['iad1'];
+export const preferredRegion = ['hkg1'];
 export const maxDuration = 60;
 
 const UPSTREAM =
