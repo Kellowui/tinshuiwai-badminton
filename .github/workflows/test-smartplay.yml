@@ -40,4 +40,6 @@ jobs:
             "https://www.smartplay.lcsd.gov.hk/rest/facility-catalog/api/v1/publ/facilities?faCode=BADC&playDate=$(date -u +%F)" \
             -o facility.json
 
+          cat trace.json
+          cat facility.json
           jq -e '.code == "0" and (.data.morning != null)' facility.json
