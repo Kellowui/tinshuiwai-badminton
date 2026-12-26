@@ -100,7 +100,13 @@ const SMARTPLAY_REQUEST_HEADERS = {
   'Accept-Language': 'zh-HK',
   channel: 'INTERNET',
   'X-Platform': 'web',
-  'User-Agent': 'Mozilla/5.0 (compatible; TinShuiWaiBadminton/1.0)',
+  Origin: 'https://www.smartplay.lcsd.gov.hk',
+  Referer: 'https://www.smartplay.lcsd.gov.hk/facilities?lang=tc',
+  'Sec-Fetch-Site': 'same-origin',
+  'Sec-Fetch-Mode': 'cors',
+  'Sec-Fetch-Dest': 'empty',
+  'User-Agent':
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/143.0.0.0 Safari/537.36',
 };
 
 let liveAuth: LiveAuth | null = null;
@@ -155,7 +161,6 @@ async function getLiveAuth(forwardedFor?: string) {
       ...SMARTPLAY_REQUEST_HEADERS,
       Cookie: cookieHeader,
       'Content-Type': 'application/json',
-      Referer: 'https://www.smartplay.lcsd.gov.hk/facilities?lang=tc',
       ...(forwardedFor ? { 'X-Forwarded-For': forwardedFor } : {}),
     },
     body: '{}',
@@ -239,7 +244,6 @@ async function fetchLiveDate(date: string, auth: LiveAuth) {
       ...SMARTPLAY_REQUEST_HEADERS,
       Cookie: auth.cookieHeader,
       'X-Device-Trace-Id': auth.deviceTraceId,
-      Referer: 'https://www.smartplay.lcsd.gov.hk/facilities?lang=tc',
       ...(auth.forwardedFor
         ? { 'X-Forwarded-For': auth.forwardedFor }
         : {}),
