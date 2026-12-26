@@ -163,7 +163,7 @@ export default function Home() {
             🏸 天水圍羽毛球場空位
           </h1>
           <p className="text-emerald-100 text-sm mt-1">
-            實時顯示康文署可租用時段（資料每 5 分鐘更新）
+            實時顯示康文署可租用時段（資料每分鐘更新）
           </p>
         </div>
       </header>

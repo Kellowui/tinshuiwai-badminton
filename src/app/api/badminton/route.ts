@@ -3,8 +3,12 @@ import { NextResponse } from 'next/server';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const UPSTREAM =
-  'https://data.smartplay.lcsd.gov.hk/rest/cms/api/v1/publ/contents/open-data/badminton/file';
+const SMARTPLAY_HOME =
+  'https://www.smartplay.lcsd.gov.hk/home?lang=tc';
+const SMARTPLAY_DEVICE_TRACE =
+  'https://www.smartplay.lcsd.gov.hk/rest/param/api/v1/publ/device-trace-id';
+const SMARTPLAY_FACILITY =
+  'https://www.smartplay.lcsd.gov.hk/rest/facility-catalog/api/v1/publ/facilities';
 
 const TARGET_VENUES = [
   '天水圍體育館',
@@ -36,62 +40,240 @@ interface BadmintonCourtSlot {
   Available_Courts?: string;
 }
 
-const CACHE_TTL_MS = 5 * 60 * 1000;
+interface SmartPlaySession {
+  ssnStartTime: string;
+  ssnEndTime: string;
+  ssnStartDate: string;
+  available: boolean;
+  sessionCount: number;
+}
 
-let upstreamCache: {
-  data: BadmintonCourtSlot[];
+interface SmartPlayFacilityType {
+  fatName?: string;
+  sessionList?: SmartPlaySession[];
+}
+
+interface SmartPlayVenue {
+  venueName?: string;
+  fatList?: SmartPlayFacilityType[];
+}
+
+interface SmartPlayDistrict {
+  distName?: string;
+  venueList?: SmartPlayVenue[];
+}
+
+interface SmartPlayPeriod {
+  distList?: SmartPlayDistrict[];
+}
+
+interface SmartPlayFacilityData {
+  morning?: SmartPlayPeriod;
+  afternoon?: SmartPlayPeriod;
+  evening?: SmartPlayPeriod;
+}
+
+interface SmartPlayApiResponse<T> {
+  code?: string;
+  data?: T;
+  message?: string;
+}
+
+interface LiveAuth {
+  cookieHeader: string;
+  deviceTraceId: string;
   expiresAt: number;
-} | null = null;
+}
+
+const SMARTPLAY_REQUEST_HEADERS = {
+  Accept: 'application/json',
+  'Accept-Language': 'zh-HK',
+  channel: 'INTERNET',
+  'X-Platform': 'web',
+  'User-Agent': 'Mozilla/5.0 (compatible; TinShuiWaiBadminton/1.0)',
+};
+
+let liveAuth: LiveAuth | null = null;
 
 let upstreamRefresh: Promise<BadmintonCourtSlot[]> | null = null;
+
+function getCookieHeader(headers: Headers) {
+  const getSetCookie = (
+    headers as Headers & { getSetCookie?: () => string[] }
+  ).getSetCookie;
+  const setCookies = getSetCookie?.call(headers) ?? [];
+  const fallbackCookie = headers.get('set-cookie');
+
+  if (setCookies.length === 0 && fallbackCookie) {
+    setCookies.push(fallbackCookie);
+  }
+
+  const cookieHeader = setCookies
+    .map((cookie) => cookie.split(';', 1)[0])
+    .filter(Boolean)
+    .join('; ');
+
+  if (!cookieHeader) {
+    throw new Error('SmartPLAY did not return session cookies');
+  }
+
+  return cookieHeader;
+}
+
+async function getLiveAuth() {
+  if (liveAuth && Date.now() < liveAuth.expiresAt) {
+    return liveAuth;
+  }
+
+  const homeResponse = await fetch(SMARTPLAY_HOME, {
+    headers: {
+      Accept: 'text/html',
+      'User-Agent': SMARTPLAY_REQUEST_HEADERS['User-Agent'],
+    },
+    cache: 'no-store',
+  });
+
+  if (!homeResponse.ok) {
+    throw new Error(`SmartPLAY home error: ${homeResponse.status}`);
+  }
+
+  const cookieHeader = getCookieHeader(homeResponse.headers);
+  const traceResponse = await fetch(SMARTPLAY_DEVICE_TRACE, {
+    method: 'POST',
+    headers: {
+      ...SMARTPLAY_REQUEST_HEADERS,
+      Cookie: cookieHeader,
+      'Content-Type': 'application/json',
+      Referer: 'https://www.smartplay.lcsd.gov.hk/facilities?lang=tc',
+    },
+    body: '{}',
+    cache: 'no-store',
+  });
+
+  if (!traceResponse.ok) {
+    throw new Error(`SmartPLAY trace error: ${traceResponse.status}`);
+  }
+
+  const tracePayload =
+    (await traceResponse.json()) as SmartPlayApiResponse<{
+      deviceTraceId?: string;
+    }>;
+  const deviceTraceId = tracePayload.data?.deviceTraceId;
+
+  if (tracePayload.code !== '0' || !deviceTraceId) {
+    throw new Error(
+      `SmartPLAY trace response error: ${tracePayload.message || tracePayload.code}`
+    );
+  }
+
+  liveAuth = {
+    cookieHeader,
+    deviceTraceId,
+    expiresAt: Date.now() + 55_000,
+  };
+
+  return liveAuth;
+}
+
+function transformLiveData(
+  data: SmartPlayFacilityData,
+  fallbackDate: string
+) {
+  const sessions: BadmintonCourtSlot[] = [];
+  const periods = [data.morning, data.afternoon, data.evening];
+
+  for (const period of periods) {
+    for (const district of period?.distList || []) {
+      for (const venue of district.venueList || []) {
+        if (
+          !venue.venueName ||
+          !TARGET_VENUES.some((target) => venue.venueName?.includes(target))
+        ) {
+          continue;
+        }
+
+        for (const facilityType of venue.fatList || []) {
+          for (const session of facilityType.sessionList || []) {
+            if (!session.available || session.sessionCount <= 0) continue;
+
+            sessions.push({
+              District_Name_TC: district.distName || '',
+              Venue_Name_TC: venue.venueName,
+              Venue_Address_TC: '',
+              'Venue_Phone_No.': '',
+              Facility_Location_Name_TC: facilityType.fatName || '',
+              Available_Date: session.ssnStartDate || fallbackDate,
+              Session_Start_Time: session.ssnStartTime.slice(0, 5),
+              Session_End_Time: session.ssnEndTime.slice(0, 5),
+              Available_Courts: String(session.sessionCount),
+            });
+          }
+        }
+      }
+    }
+  }
+
+  return sessions;
+}
+
+async function fetchLiveDate(date: string, auth: LiveAuth) {
+  const url = new URL(SMARTPLAY_FACILITY);
+  url.searchParams.set('faCode', 'BADC');
+  url.searchParams.set('playDate', date);
+
+  const response = await fetch(url, {
+    headers: {
+      ...SMARTPLAY_REQUEST_HEADERS,
+      Cookie: auth.cookieHeader,
+      'X-Device-Trace-Id': auth.deviceTraceId,
+      Referer: 'https://www.smartplay.lcsd.gov.hk/facilities?lang=tc',
+    },
+    cache: 'no-store',
+  });
+
+  if (!response.ok) {
+    throw new Error(`SmartPLAY facility error: ${response.status}`);
+  }
+
+  const payload =
+    (await response.json()) as SmartPlayApiResponse<SmartPlayFacilityData>;
+
+  if (payload.code !== '0' || !payload.data) {
+    throw new Error(
+      `SmartPLAY facility response error: ${payload.message || payload.code}`
+    );
+  }
+
+  return transformLiveData(payload.data, date);
+}
+
+async function fetchLiveData() {
+  const dates = getNextSevenDateKeys();
+  let lastError: unknown;
+
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    try {
+      const auth = await getLiveAuth();
+      const results = await Promise.all(
+        dates.map((date) => fetchLiveDate(date, auth))
+      );
+      return results.flat();
+    } catch (error) {
+      lastError = error;
+      liveAuth = null;
+      if (attempt < 2) {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+    }
+  }
+
+  throw lastError;
+}
 
 async function fetchUpstreamData() {
   if (upstreamRefresh) return upstreamRefresh;
 
-  upstreamRefresh = (async () => {
-    let lastError: unknown;
-
-    for (let attempt = 1; attempt <= 2; attempt += 1) {
-      try {
-        const res = await fetch(UPSTREAM, {
-          next: { revalidate: CACHE_TTL_MS / 1000 },
-          headers: {
-            Accept: 'application/json',
-            'User-Agent':
-              'Mozilla/5.0 (compatible; TinShuiWaiBadminton/1.0)',
-          },
-          signal: AbortSignal.timeout(7_000),
-        });
-
-        if (!res.ok) {
-          throw new Error(`Upstream error: ${res.status}`);
-        }
-
-        const data: unknown = await res.json();
-        const records = Array.isArray(data)
-          ? (data as BadmintonCourtSlot[])
-          : [];
-
-        upstreamCache = {
-          data: records,
-          expiresAt: Date.now() + CACHE_TTL_MS,
-        };
-
-        return records;
-      } catch (error) {
-        lastError = error;
-        if (attempt < 2) {
-          await new Promise((resolve) => setTimeout(resolve, 500));
-        }
-      }
-    }
-
-    if (upstreamCache) {
-      console.error('Using cached badminton data:', lastError);
-      return upstreamCache.data;
-    }
-    throw lastError;
-  })();
+  upstreamRefresh = fetchLiveData();
 
   try {
     return await upstreamRefresh;
@@ -101,17 +283,6 @@ async function fetchUpstreamData() {
 }
 
 async function getUpstreamData() {
-  if (upstreamCache && Date.now() < upstreamCache.expiresAt) {
-    return upstreamCache.data;
-  }
-
-  if (upstreamCache) {
-    void fetchUpstreamData().catch((error) => {
-      console.error('Background badminton refresh failed:', error);
-    });
-    return upstreamCache.data;
-  }
-
   return fetchUpstreamData();
 }
 
@@ -220,8 +391,7 @@ export async function GET(request: Request) {
 
     return NextResponse.json(filtered, {
       headers: {
-        'Cache-Control':
-          'public, s-maxage=300, max-age=60, stale-while-revalidate=600',
+        'Cache-Control': 'no-store',
       },
     });
   } catch (e) {
