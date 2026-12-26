@@ -2,7 +2,10 @@ import { NextResponse } from 'next/server';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+export const preferredRegion = ['iad1'];
 
+const UPSTREAM =
+  'https://data.smartplay.lcsd.gov.hk/rest/cms/api/v1/publ/contents/open-data/badminton/file';
 const SMARTPLAY_HOME =
   'https://www.smartplay.lcsd.gov.hk/home?lang=tc';
 const SMARTPLAY_DEVICE_TRACE =
@@ -83,6 +86,12 @@ interface LiveAuth {
   cookieHeader: string;
   deviceTraceId: string;
   expiresAt: number;
+  forwardedFor?: string;
+}
+
+interface FetchResult {
+  data: BadmintonCourtSlot[];
+  source: 'live' | 'open-data';
 }
 
 const SMARTPLAY_REQUEST_HEADERS = {
@@ -95,17 +104,17 @@ const SMARTPLAY_REQUEST_HEADERS = {
 
 let liveAuth: LiveAuth | null = null;
 
-let upstreamRefresh: Promise<BadmintonCourtSlot[]> | null = null;
+let upstreamRefresh: Promise<FetchResult> | null = null;
 
 function getCookieHeader(headers: Headers) {
   const getSetCookie = (
     headers as Headers & { getSetCookie?: () => string[] }
   ).getSetCookie;
-  const setCookies = getSetCookie?.call(headers) ?? [];
+  let setCookies = getSetCookie?.call(headers) ?? [];
   const fallbackCookie = headers.get('set-cookie');
 
   if (setCookies.length === 0 && fallbackCookie) {
-    setCookies.push(fallbackCookie);
+    setCookies = fallbackCookie.split(/,(?=[^;,]+=)/);
   }
 
   const cookieHeader = setCookies
@@ -120,7 +129,7 @@ function getCookieHeader(headers: Headers) {
   return cookieHeader;
 }
 
-async function getLiveAuth() {
+async function getLiveAuth(forwardedFor?: string) {
   if (liveAuth && Date.now() < liveAuth.expiresAt) {
     return liveAuth;
   }
@@ -129,6 +138,7 @@ async function getLiveAuth() {
     headers: {
       Accept: 'text/html',
       'User-Agent': SMARTPLAY_REQUEST_HEADERS['User-Agent'],
+      ...(forwardedFor ? { 'X-Forwarded-For': forwardedFor } : {}),
     },
     cache: 'no-store',
   });
@@ -145,6 +155,7 @@ async function getLiveAuth() {
       Cookie: cookieHeader,
       'Content-Type': 'application/json',
       Referer: 'https://www.smartplay.lcsd.gov.hk/facilities?lang=tc',
+      ...(forwardedFor ? { 'X-Forwarded-For': forwardedFor } : {}),
     },
     body: '{}',
     cache: 'no-store',
@@ -170,6 +181,7 @@ async function getLiveAuth() {
     cookieHeader,
     deviceTraceId,
     expiresAt: Date.now() + 55_000,
+    forwardedFor,
   };
 
   return liveAuth;
@@ -227,6 +239,9 @@ async function fetchLiveDate(date: string, auth: LiveAuth) {
       Cookie: auth.cookieHeader,
       'X-Device-Trace-Id': auth.deviceTraceId,
       Referer: 'https://www.smartplay.lcsd.gov.hk/facilities?lang=tc',
+      ...(auth.forwardedFor
+        ? { 'X-Forwarded-For': auth.forwardedFor }
+        : {}),
     },
     cache: 'no-store',
   });
@@ -247,13 +262,13 @@ async function fetchLiveDate(date: string, auth: LiveAuth) {
   return transformLiveData(payload.data, date);
 }
 
-async function fetchLiveData() {
+async function fetchLiveData(forwardedFor?: string) {
   const dates = getNextSevenDateKeys();
   let lastError: unknown;
 
   for (let attempt = 1; attempt <= 2; attempt += 1) {
     try {
-      const auth = await getLiveAuth();
+      const auth = await getLiveAuth(forwardedFor);
       const results = await Promise.all(
         dates.map((date) => fetchLiveDate(date, auth))
       );
@@ -270,10 +285,46 @@ async function fetchLiveData() {
   throw lastError;
 }
 
-async function fetchUpstreamData() {
+async function fetchOpenData() {
+  const response = await fetch(UPSTREAM, {
+    headers: {
+      Accept: 'application/json',
+      'User-Agent':
+        'Mozilla/5.0 (compatible; TinShuiWaiBadminton/1.0)',
+    },
+    cache: 'no-store',
+    signal: AbortSignal.timeout(7_000),
+  });
+
+  if (!response.ok) {
+    throw new Error(`Open-data error: ${response.status}`);
+  }
+
+  const data: unknown = await response.json();
+  if (!Array.isArray(data)) {
+    throw new Error('Open-data response was not an array');
+  }
+
+  return data as BadmintonCourtSlot[];
+}
+
+async function fetchUpstreamData(forwardedFor?: string) {
   if (upstreamRefresh) return upstreamRefresh;
 
-  upstreamRefresh = fetchLiveData();
+  upstreamRefresh = (async () => {
+    try {
+      return {
+        data: await fetchLiveData(forwardedFor),
+        source: 'live',
+      };
+    } catch (error) {
+      console.error('SmartPLAY live access failed; using open data:', error);
+      return {
+        data: await fetchOpenData(),
+        source: 'open-data',
+      };
+    }
+  })();
 
   try {
     return await upstreamRefresh;
@@ -282,8 +333,8 @@ async function fetchUpstreamData() {
   }
 }
 
-async function getUpstreamData() {
-  return fetchUpstreamData();
+async function getUpstreamData(forwardedFor?: string) {
+  return fetchUpstreamData(forwardedFor);
 }
 
 function getNextSevenDateKeys() {
@@ -327,7 +378,11 @@ function getNextSevenDateKeys() {
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
-    const data = await getUpstreamData();
+    const forwardedFor = request.headers
+      .get('x-forwarded-for')
+      ?.split(',')[0]
+      ?.trim();
+    const result = await getUpstreamData(forwardedFor);
     const district = searchParams.get('district');
     const venues = searchParams.get('venues');
     const requestedVenues = venues
@@ -337,7 +392,7 @@ export async function GET(request: Request) {
     const dates = new Set(getNextSevenDateKeys());
 
     // Filter at the API boundary so the browser only receives relevant rows.
-    const filtered = (Array.isArray(data) ? (data as BadmintonCourtSlot[]) : []).filter(
+    const filtered = result.data.filter(
       (item) => {
         if (parseInt(item.Available_Courts || '0', 10) <= 0) return false;
         if (!item.Available_Date || !dates.has(item.Available_Date)) return false;
@@ -392,6 +447,7 @@ export async function GET(request: Request) {
     return NextResponse.json(filtered, {
       headers: {
         'Cache-Control': 'no-store',
+        'X-Data-Source': result.source,
       },
     });
   } catch (e) {

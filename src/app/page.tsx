@@ -54,15 +54,25 @@ function formatGridDate(dateStr: string) {
   };
 }
 
-async function fetchCourtsFromApi(): Promise<Session[]> {
+async function fetchCourtsFromApi(): Promise<{
+  sessions: Session[];
+  source: 'live' | 'open-data';
+}> {
   const res = await fetch(API_URL);
   if (!res.ok) throw new Error('無法取得資料');
   const json: Session[] = await res.json();
-  return json.filter(
+  const sessions = json.filter(
     (item) =>
       TARGET_VENUES.some((v) => item.Venue_Name_TC?.includes(v)) &&
       parseInt(item.Available_Courts || '0', 10) > 0
   );
+  return {
+    sessions,
+    source:
+      res.headers.get('X-Data-Source') === 'open-data'
+        ? 'open-data'
+        : 'live',
+  };
 }
 
 export default function Home() {
@@ -71,14 +81,18 @@ export default function Home() {
   const [error, setError] = useState<string | null>(null);
   const [selectedVenue, setSelectedVenue] = useState<string>('全部');
   const [lastUpdated, setLastUpdated] = useState<string>('');
+  const [dataSource, setDataSource] = useState<
+    'live' | 'open-data' | null
+  >(null);
 
   // 供「重新整理」與「重試」按鈕呼叫
   const handleRefresh = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const filtered = await fetchCourtsFromApi();
-      setData(filtered);
+      const result = await fetchCourtsFromApi();
+      setData(result.sessions);
+      setDataSource(result.source);
       setLastUpdated(new Date().toLocaleString('zh-HK'));
     } catch (e) {
       setError(e instanceof Error ? e.message : '載入失敗');
@@ -93,9 +107,10 @@ export default function Home() {
 
     const run = async () => {
       try {
-        const filtered = await fetchCourtsFromApi();
+        const result = await fetchCourtsFromApi();
         if (!ignore) {
-          setData(filtered);
+          setData(result.sessions);
+          setDataSource(result.source);
           setError(null);
           setLastUpdated(new Date().toLocaleString('zh-HK'));
         }
@@ -163,7 +178,7 @@ export default function Home() {
             🏸 天水圍羽毛球場空位
           </h1>
           <p className="text-emerald-100 text-sm mt-1">
-            實時顯示康文署可租用時段（資料每分鐘更新）
+            SmartPLAY 即時資料；無法存取時使用康文署公開資料
           </p>
         </div>
       </header>
@@ -201,6 +216,11 @@ export default function Home() {
           {lastUpdated && (
             <p className="text-xs text-slate-400 mt-3">
               最後更新：{lastUpdated}
+            </p>
+          )}
+          {dataSource === 'open-data' && (
+            <p className="mt-2 text-xs text-amber-700">
+              SmartPLAY 即時資料暫時無法取得，現正顯示康文署公開資料。
             </p>
           )}
         </div>
