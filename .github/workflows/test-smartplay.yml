@@ -1,0 +1,43 @@
+name: Test SmartPLAY live access
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch live SmartPLAY availability
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          curl -sS -c cookies.txt \
+            "https://www.smartplay.lcsd.gov.hk/home?lang=tc" \
+            -o /dev/null
+
+          curl -sS -b cookies.txt -c cookies.txt \
+            -X POST \
+            -H "Accept: application/json" \
+            -H "Accept-Language: zh-HK" \
+            -H "channel: INTERNET" \
+            -H "X-Platform: web" \
+            -H "Content-Type: application/json" \
+            -H "Referer: https://www.smartplay.lcsd.gov.hk/facilities?lang=tc" \
+            -d '{}' \
+            "https://www.smartplay.lcsd.gov.hk/rest/param/api/v1/publ/device-trace-id" \
+            -o trace.json
+
+          trace=$(jq -er '.data.deviceTraceId' trace.json)
+
+          curl -sS -b cookies.txt \
+            -H "Accept: application/json" \
+            -H "Accept-Language: zh-HK" \
+            -H "channel: INTERNET" \
+            -H "X-Platform: web" \
+            -H "X-Device-Trace-Id: ${trace}" \
+            -H "Referer: https://www.smartplay.lcsd.gov.hk/facilities?lang=tc" \
+            "https://www.smartplay.lcsd.gov.hk/rest/facility-catalog/api/v1/publ/facilities?faCode=BADC&playDate=$(date -u +%F)" \
+            -o facility.json
+
+          jq -e '.code == "0" and (.data.morning != null)' facility.json
