@@ -28,6 +28,7 @@ jobs:
             "https://www.smartplay.lcsd.gov.hk/rest/param/api/v1/publ/device-trace-id" \
             -o trace.json
 
+          cat trace.json
           trace=$(jq -er '.data.deviceTraceId' trace.json)
 
           curl -sS -b cookies.txt \
@@ -40,6 +41,5 @@ jobs:
             "https://www.smartplay.lcsd.gov.hk/rest/facility-catalog/api/v1/publ/facilities?faCode=BADC&playDate=$(date -u +%F)" \
             -o facility.json
 
-          cat trace.json
           cat facility.json
           jq -e '.code == "0" and (.data.morning != null)' facility.json
