@@ -7,12 +7,11 @@ export const maxDuration = 60;
 
 const UPSTREAM =
   'https://data.smartplay.lcsd.gov.hk/rest/cms/api/v1/publ/contents/open-data/badminton/file';
-const SMARTPLAY_HOME =
-  'https://www.smartplay.lcsd.gov.hk/home?lang=tc';
 const SMARTPLAY_DEVICE_TRACE =
   'https://www.smartplay.lcsd.gov.hk/rest/param/api/v1/publ/device-trace-id';
 const SMARTPLAY_FACILITY =
   'https://www.smartplay.lcsd.gov.hk/rest/facility-catalog/api/v1/publ/facilities';
+const SMARTPLAY_PROXY = 'https://corsproxy.io/';
 
 const TARGET_VENUES = [
   '天水圍體育館',
@@ -84,7 +83,6 @@ interface SmartPlayApiResponse<T> {
 }
 
 interface LiveAuth {
-  cookieHeader: string;
   deviceTraceId: string;
   expiresAt: number;
 }
@@ -112,27 +110,13 @@ let liveAuth: LiveAuth | null = null;
 
 let upstreamRefresh: Promise<FetchResult> | null = null;
 
-function getCookieHeader(headers: Headers) {
-  const getSetCookie = (
-    headers as Headers & { getSetCookie?: () => string[] }
-  ).getSetCookie;
-  let setCookies = getSetCookie?.call(headers) ?? [];
-  const fallbackCookie = headers.get('set-cookie');
-
-  if (setCookies.length === 0 && fallbackCookie) {
-    setCookies = fallbackCookie.split(/,(?=[^;,]+=)/);
+function getProxyUrl(target: string, headers: Record<string, string>) {
+  const proxyUrl = new URL(SMARTPLAY_PROXY);
+  proxyUrl.searchParams.set('url', target);
+  for (const [name, value] of Object.entries(headers)) {
+    proxyUrl.searchParams.append('reqHeaders', `${name}:${value}`);
   }
-
-  const cookieHeader = setCookies
-    .map((cookie) => cookie.split(';', 1)[0])
-    .filter(Boolean)
-    .join('; ');
-
-  if (!cookieHeader) {
-    throw new Error('SmartPLAY did not return session cookies');
-  }
-
-  return cookieHeader;
+  return proxyUrl;
 }
 
 async function getLiveAuth() {
@@ -140,29 +124,17 @@ async function getLiveAuth() {
     return liveAuth;
   }
 
-  const homeResponse = await fetch(SMARTPLAY_HOME, {
-    headers: {
-      Accept: 'text/html',
-      'User-Agent': SMARTPLAY_REQUEST_HEADERS['User-Agent'],
-    },
-    cache: 'no-store',
-  });
-
-  if (!homeResponse.ok) {
-    throw new Error(`SmartPLAY home error: ${homeResponse.status}`);
-  }
-
-  const cookieHeader = getCookieHeader(homeResponse.headers);
-  const traceResponse = await fetch(SMARTPLAY_DEVICE_TRACE, {
-    method: 'POST',
-    headers: {
-      ...SMARTPLAY_REQUEST_HEADERS,
-      Cookie: cookieHeader,
-      'Content-Type': 'application/json',
-    },
-    body: '{}',
-    cache: 'no-store',
-  });
+  const traceResponse = await fetch(
+    getProxyUrl(SMARTPLAY_DEVICE_TRACE, SMARTPLAY_REQUEST_HEADERS),
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: '{}',
+      cache: 'no-store',
+    }
+  );
 
   if (!traceResponse.ok) {
     throw new Error(`SmartPLAY trace error: ${traceResponse.status}`);
@@ -181,7 +153,6 @@ async function getLiveAuth() {
   }
 
   liveAuth = {
-    cookieHeader,
     deviceTraceId,
     expiresAt: Date.now() + 55_000,
   };
@@ -235,14 +206,15 @@ async function fetchLiveDate(date: string, auth: LiveAuth) {
   url.searchParams.set('faCode', 'BADC');
   url.searchParams.set('playDate', date);
 
-  const response = await fetch(url, {
-    headers: {
+  const response = await fetch(
+    getProxyUrl(url.toString(), {
       ...SMARTPLAY_REQUEST_HEADERS,
-      Cookie: auth.cookieHeader,
       'X-Device-Trace-Id': auth.deviceTraceId,
-    },
-    cache: 'no-store',
-  });
+    }),
+    {
+      cache: 'no-store',
+    }
+  );
 
   if (!response.ok) {
     throw new Error(`SmartPLAY facility error: ${response.status}`);
