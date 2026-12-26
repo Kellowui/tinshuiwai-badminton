@@ -112,6 +112,7 @@ let upstreamRefresh: Promise<FetchResult> | null = null;
 
 function getProxyUrl(target: string, headers: Record<string, string>) {
   const proxyUrl = new URL(SMARTPLAY_PROXY);
+  proxyUrl.searchParams.set('key', 'webdemo1');
   proxyUrl.searchParams.set('url', target);
   for (const [name, value] of Object.entries(headers)) {
     proxyUrl.searchParams.append('reqHeaders', `${name}:${value}`);
