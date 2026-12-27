@@ -131,6 +131,8 @@ async function getLiveAuth() {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        Origin: 'https://console.corsproxy.io',
+        Referer: 'https://console.corsproxy.io/playground',
       },
       body: '{}',
       cache: 'no-store',
@@ -213,6 +215,10 @@ async function fetchLiveDate(date: string, auth: LiveAuth) {
       'X-Device-Trace-Id': auth.deviceTraceId,
     }),
     {
+      headers: {
+        Origin: 'https://console.corsproxy.io',
+        Referer: 'https://console.corsproxy.io/playground',
+      },
       cache: 'no-store',
     }
   );
