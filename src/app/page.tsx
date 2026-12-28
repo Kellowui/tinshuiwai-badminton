@@ -390,7 +390,8 @@ export default function Home() {
 
               {selectedVenue !== '全部' && (
                 <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-                  <table className="w-full table-fixed border-collapse sm:min-w-[1400px]">
+                  <div className="overflow-x-hidden sm:overflow-x-auto">
+                    <table className="w-full table-fixed border-collapse sm:min-w-[1400px]">
                     <colgroup>
                       <col className="w-[68px] sm:w-[170px]" />
                       <col span={16} />
@@ -405,7 +406,11 @@ export default function Home() {
                             key={hour}
                             className="border-b border-r border-slate-200 bg-slate-50 px-0 py-0 text-center text-[8px] font-semibold leading-none text-slate-600 last:border-r-0 sm:px-1 sm:text-xs"
                           >
-                            {hour}
+                            <span className="sm:hidden">{hour}</span>
+                            <span className="hidden sm:inline">
+                              {String(hour).padStart(2, '0')}:00{' – '}
+                              {String(hour + 1).padStart(2, '0')}:00
+                            </span>
                           </th>
                         ))}
                       </tr>
@@ -458,7 +463,8 @@ export default function Home() {
                         );
                       })}
                     </tbody>
-                  </table>
+                    </table>
+                  </div>
                 </section>
               )}
 
