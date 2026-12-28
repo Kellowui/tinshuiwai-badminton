@@ -257,7 +257,7 @@ export default function Home() {
 
             <div className="flex w-full justify-between gap-2 sm:w-auto sm:justify-start">
               <div
-                className="flex rounded-lg border border-slate-300 bg-slate-100 p-1"
+                className="flex h-11 rounded-lg border border-slate-300 bg-slate-100 p-1"
                 aria-label="選擇顯示方式"
               >
                 <button
@@ -266,7 +266,7 @@ export default function Home() {
                   aria-pressed={viewMode === 'list'}
                   aria-label="列表顯示"
                   title="列表顯示"
-                  className={`h-11 w-11 rounded-md transition-colors flex items-center justify-center ${
+                  className={`h-9 w-9 rounded-md transition-colors flex items-center justify-center ${
                     viewMode === 'list'
                       ? 'bg-white text-slate-900 shadow-sm'
                       : 'text-slate-500 hover:text-slate-800'
@@ -291,7 +291,7 @@ export default function Home() {
                   aria-pressed={viewMode === 'grid'}
                   aria-label="網格顯示"
                   title="網格顯示"
-                  className={`h-11 w-11 rounded-md transition-colors flex items-center justify-center ${
+                  className={`h-9 w-9 rounded-md transition-colors flex items-center justify-center ${
                     viewMode === 'grid'
                       ? 'bg-white text-slate-900 shadow-sm'
                       : 'text-slate-500 hover:text-slate-800'
@@ -388,6 +388,76 @@ export default function Home() {
                 </span>
               </div>
 
+              {selectedVenue !== '全部' && (
+                <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm sm:hidden">
+                  <table className="w-full table-fixed border-collapse">
+                    <colgroup>
+                      <col className="w-[68px]" />
+                      <col span={16} />
+                    </colgroup>
+                    <thead>
+                      <tr className="h-6">
+                        <th className="border-b border-r border-slate-200 bg-slate-50 px-1 py-0 text-left text-[9px] font-semibold text-slate-600">
+                          日期
+                        </th>
+                        {TIME_SLOTS.map((hour) => (
+                          <th
+                            key={hour}
+                            className="border-b border-r border-slate-200 bg-slate-50 px-0 py-0 text-center text-[8px] font-semibold leading-none text-slate-600 last:border-r-0"
+                          >
+                            {hour}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {dates.map((date) => {
+                        const dateLabel = formatGridDate(date);
+                        const venueHours =
+                          availabilityByDate
+                            .get(date)
+                            ?.get(selectedVenue);
+
+                        return (
+                          <tr key={date} className="h-6">
+                            <th
+                              scope="row"
+                              className="border-b border-r border-slate-200 bg-white px-1 py-0 text-left text-[9px] font-semibold leading-tight text-slate-800"
+                            >
+                              {dateLabel.monthDay}
+                              <span className="block text-[8px] font-normal text-slate-500">
+                                {dateLabel.weekday}
+                              </span>
+                            </th>
+                            {TIME_SLOTS.map((hour) => {
+                              const courts = venueHours?.get(hour) ?? 0;
+                              return (
+                                <td
+                                  key={hour}
+                                  className="border-b border-r border-slate-200 p-0 text-center align-middle last:border-r-0"
+                                >
+                                  {courts > 0 ? (
+                                    <div
+                                      className={`mx-auto h-2 w-2 rounded-full border ${getAvailabilityStyle(courts)}`}
+                                      title={`${dateLabel.monthDay} ${dateLabel.weekday} ${hour}–${hour + 1}：剩 ${courts} 場`}
+                                    />
+                                  ) : (
+                                    <div
+                                      className="mx-auto h-2 w-2 rounded-full bg-slate-50"
+                                      title={`${dateLabel.monthDay} ${dateLabel.weekday} ${hour}–${hour + 1}：暫無時段`}
+                                    />
+                                  )}
+                                </td>
+                              );
+                            })}
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </section>
+              )}
+
               {dates.map((date) => {
                 const dateLabel = formatGridDate(date);
                 const venues = availabilityByDate.get(date);
@@ -395,10 +465,12 @@ export default function Home() {
                 return (
                   <section
                     key={date}
-                    className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm"
+                    className={`overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm ${
+                      selectedVenue !== '全部' ? 'hidden sm:block' : ''
+                    }`}
                   >
-                    <div className="border-b border-slate-200 bg-slate-50 px-4 py-3">
-                      <p className="font-bold text-slate-800">
+                    <div className="border-b border-slate-200 bg-slate-50 px-3 py-2 sm:px-4 sm:py-3">
+                      <p className="text-sm font-semibold text-slate-800 sm:text-base sm:font-bold">
                         {dateLabel.monthDay} · {dateLabel.weekday}
                       </p>
                     </div>
@@ -406,18 +478,22 @@ export default function Home() {
                     <div className="sm:hidden">
                       <table className="w-full table-fixed border-collapse">
                         <colgroup>
-                          <col className="w-[68px]" />
+                          {selectedVenue === '全部' && (
+                            <col className="w-[68px]" />
+                          )}
                           <col span={16} />
                         </colgroup>
                         <thead>
-                          <tr>
-                            <th className="border-b border-r border-slate-200 bg-slate-50 px-1 py-2 text-left text-[9px] font-semibold text-slate-600">
-                              場館
-                            </th>
+                          <tr className="h-6">
+                            {selectedVenue === '全部' && (
+                              <th className="h-6 border-b border-r border-slate-200 bg-slate-50 px-1 py-0 text-left text-[9px] font-semibold text-slate-600">
+                                場館
+                              </th>
+                            )}
                             {TIME_SLOTS.map((hour) => (
                               <th
                                 key={hour}
-                                className="border-b border-r border-slate-200 bg-slate-50 px-0 py-2 text-center text-[8px] font-semibold leading-none text-slate-600 last:border-r-0"
+                                className="h-6 border-b border-r border-slate-200 bg-slate-50 px-0 py-0 text-center text-[8px] font-semibold leading-none text-slate-600 last:border-r-0"
                               >
                                 {hour}
                               </th>
@@ -426,20 +502,22 @@ export default function Home() {
                         </thead>
                         <tbody>
                           {gridVenues.map((venue) => (
-                            <tr key={venue}>
-                              <th
-                                scope="row"
-                                className="border-b border-r border-slate-200 bg-white px-1 py-2 text-left text-[9px] font-semibold leading-tight text-slate-800"
-                              >
-                                {venue.replace(/體育館$/, '')}
-                              </th>
+                            <tr key={venue} className="h-6">
+                              {selectedVenue === '全部' && (
+                                <th
+                                  scope="row"
+                                  className="h-6 border-b border-r border-slate-200 bg-white px-1 py-0 text-left text-[9px] font-semibold leading-tight text-slate-800"
+                                >
+                                  {venue.replace(/體育館$/, '')}
+                                </th>
+                              )}
                               {TIME_SLOTS.map((hour) => {
                                 const courts =
                                   venues?.get(venue)?.get(hour) ?? 0;
                                 return (
                                   <td
                                     key={hour}
-                                    className="border-b border-r border-slate-200 p-0.5 last:border-r-0"
+                                    className="h-6 border-b border-r border-slate-200 p-0 text-center align-middle last:border-r-0"
                                   >
                                     {courts > 0 ? (
                                       <div
@@ -468,14 +546,18 @@ export default function Home() {
                     >
                       <table className="w-full min-w-[1400px] table-fixed border-collapse">
                         <colgroup>
-                          <col className="w-[170px]" />
+                          {selectedVenue === '全部' && (
+                            <col className="w-[170px]" />
+                          )}
                           <col span={16} />
                         </colgroup>
                         <thead>
                           <tr>
-                            <th className="sticky left-0 z-10 min-w-[170px] border-b border-r border-slate-200 bg-slate-50 px-3 py-2 text-left text-xs font-semibold text-slate-600">
-                              場館
-                            </th>
+                            {selectedVenue === '全部' && (
+                              <th className="sticky left-0 z-10 min-w-[170px] border-b border-r border-slate-200 bg-slate-50 px-3 py-2 text-left text-xs font-semibold text-slate-600">
+                                場館
+                              </th>
+                            )}
                             {TIME_SLOTS.map((hour) => (
                               <th
                                 key={hour}
@@ -490,12 +572,14 @@ export default function Home() {
                         <tbody>
                           {gridVenues.map((venue) => (
                             <tr key={venue}>
-                              <th
-                                scope="row"
-                                className="sticky left-0 z-10 border-b border-r border-slate-200 bg-white px-3 py-3 text-left text-sm font-semibold text-slate-800"
-                              >
-                                {venue.replace(/體育館$/, '')}
-                              </th>
+                              {selectedVenue === '全部' && (
+                                <th
+                                  scope="row"
+                                  className="sticky left-0 z-10 border-b border-r border-slate-200 bg-white px-3 py-3 text-left text-sm font-semibold text-slate-800"
+                                >
+                                  {venue.replace(/體育館$/, '')}
+                                </th>
+                              )}
                               {TIME_SLOTS.map((hour) => {
                                 const courts =
                                   venues?.get(venue)?.get(hour) ?? 0;
