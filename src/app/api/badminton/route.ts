@@ -109,6 +109,12 @@ const SMARTPLAY_REQUEST_HEADERS = {
 let liveAuth: LiveAuth | null = null;
 
 let upstreamRefresh: Promise<FetchResult> | null = null;
+let upstreamCache: {
+  result: FetchResult;
+  expiresAt: number;
+} | null = null;
+
+const UPSTREAM_CACHE_TTL = 30_000;
 
 function getProxyUrl(target: string, headers: Record<string, string>) {
   const proxyUrl = new URL(SMARTPLAY_PROXY);
@@ -285,22 +291,37 @@ async function fetchOpenData() {
   return data as BadmintonCourtSlot[];
 }
 
-async function fetchUpstreamData() {
+async function fetchUpstreamData(forceRefresh = false) {
+  if (
+    !forceRefresh &&
+    upstreamCache &&
+    Date.now() < upstreamCache.expiresAt
+  ) {
+    return upstreamCache.result;
+  }
+
   if (upstreamRefresh) return upstreamRefresh;
 
   upstreamRefresh = (async () => {
+    let result: FetchResult;
     try {
-      return {
+      result = {
         data: await fetchLiveData(),
         source: 'live',
       };
     } catch (error) {
       console.error('SmartPLAY live access failed; using open data:', error);
-      return {
+      result = {
         data: await fetchOpenData(),
         source: 'open-data',
       };
     }
+
+    upstreamCache = {
+      result,
+      expiresAt: Date.now() + UPSTREAM_CACHE_TTL,
+    };
+    return result;
   })();
 
   try {
@@ -310,8 +331,8 @@ async function fetchUpstreamData() {
   }
 }
 
-async function getUpstreamData() {
-  return fetchUpstreamData();
+async function getUpstreamData(forceRefresh = false) {
+  return fetchUpstreamData(forceRefresh);
 }
 
 function getNextSevenDateKeys() {
@@ -355,7 +376,8 @@ function getNextSevenDateKeys() {
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
-    const result = await getUpstreamData();
+    const forceRefresh = searchParams.get('refresh') === '1';
+    const result = await getUpstreamData(forceRefresh);
     const district = searchParams.get('district');
     const venues = searchParams.get('venues');
     const requestedVenues = venues
@@ -419,7 +441,9 @@ export async function GET(request: Request) {
 
     return NextResponse.json(filtered, {
       headers: {
-        'Cache-Control': 'no-store',
+        'Cache-Control': forceRefresh
+          ? 'no-store'
+          : 'public, max-age=30, stale-while-revalidate=60',
         'X-Data-Source': result.source,
       },
     });

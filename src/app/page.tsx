@@ -71,11 +71,14 @@ function getAvailabilityStyle(courtCount: number) {
   return 'border-red-300 bg-red-100 text-red-900';
 }
 
-async function fetchCourtsFromApi(): Promise<{
+async function fetchCourtsFromApi(forceRefresh = false): Promise<{
   sessions: Session[];
   source: 'live' | 'open-data';
 }> {
-  const res = await fetch(API_URL);
+  const res = await fetch(
+    forceRefresh ? `${API_URL}&refresh=1` : API_URL,
+    { cache: forceRefresh ? 'no-store' : 'default' }
+  );
   if (!res.ok) throw new Error('無法取得資料');
   const json: Session[] = await res.json();
   const sessions = json.filter(
@@ -109,7 +112,7 @@ export default function Home() {
     setLoading(true);
     setError(null);
     try {
-      const result = await fetchCourtsFromApi();
+      const result = await fetchCourtsFromApi(true);
       setData(result.sessions);
       setDataSource(result.source);
       setLastUpdated(new Date().toLocaleString('zh-HK'));
