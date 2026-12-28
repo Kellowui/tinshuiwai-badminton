@@ -389,21 +389,21 @@ export default function Home() {
               </div>
 
               {selectedVenue !== '全部' && (
-                <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm sm:hidden">
-                  <table className="w-full table-fixed border-collapse">
+                <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+                  <table className="w-full table-fixed border-collapse sm:min-w-[1400px]">
                     <colgroup>
-                      <col className="w-[68px]" />
+                      <col className="w-[68px] sm:w-[170px]" />
                       <col span={16} />
                     </colgroup>
                     <thead>
-                      <tr className="h-6">
-                        <th className="border-b border-r border-slate-200 bg-slate-50 px-1 py-0 text-left text-[9px] font-semibold text-slate-600">
+                      <tr className="h-6 sm:h-12">
+                        <th className="border-b border-r border-slate-200 bg-slate-50 px-1 py-0 text-left text-[9px] font-semibold text-slate-600 sm:px-3 sm:text-xs">
                           日期
                         </th>
                         {TIME_SLOTS.map((hour) => (
                           <th
                             key={hour}
-                            className="border-b border-r border-slate-200 bg-slate-50 px-0 py-0 text-center text-[8px] font-semibold leading-none text-slate-600 last:border-r-0"
+                            className="border-b border-r border-slate-200 bg-slate-50 px-0 py-0 text-center text-[8px] font-semibold leading-none text-slate-600 last:border-r-0 sm:px-1 sm:text-xs"
                           >
                             {hour}
                           </th>
@@ -419,13 +419,13 @@ export default function Home() {
                             ?.get(selectedVenue);
 
                         return (
-                          <tr key={date} className="h-6">
+                          <tr key={date} className="h-6 sm:h-12">
                             <th
                               scope="row"
-                              className="border-b border-r border-slate-200 bg-white px-1 py-0 text-left text-[9px] font-semibold leading-tight text-slate-800"
+                              className="border-b border-r border-slate-200 bg-white px-1 py-0 text-left text-[9px] font-semibold leading-tight text-slate-800 sm:px-3 sm:text-sm"
                             >
                               {dateLabel.monthDay}
-                              <span className="block text-[8px] font-normal text-slate-500">
+                              <span className="block text-[8px] font-normal text-slate-500 sm:text-xs">
                                 {dateLabel.weekday}
                               </span>
                             </th>
@@ -434,16 +434,20 @@ export default function Home() {
                               return (
                                 <td
                                   key={hour}
-                                  className="border-b border-r border-slate-200 p-0 text-center align-middle last:border-r-0"
+                                  className="border-b border-r border-slate-200 p-0 text-center align-middle last:border-r-0 sm:p-1"
                                 >
                                   {courts > 0 ? (
                                     <div
-                                      className={`mx-auto h-2 w-2 rounded-full border ${getAvailabilityStyle(courts)}`}
+                                      className={`mx-auto h-2 w-2 rounded-full border sm:flex sm:h-10 sm:w-full sm:items-center sm:justify-center sm:rounded-md sm:text-xs sm:font-semibold ${getAvailabilityStyle(courts)}`}
                                       title={`${dateLabel.monthDay} ${dateLabel.weekday} ${hour}–${hour + 1}：剩 ${courts} 場`}
-                                    />
+                                    >
+                                      <span className="hidden sm:inline">
+                                        {courts} 場
+                                      </span>
+                                    </div>
                                   ) : (
                                     <div
-                                      className="mx-auto h-2 w-2 rounded-full bg-slate-50"
+                                      className="mx-auto h-2 w-2 rounded-full bg-slate-50 sm:h-10 sm:w-full sm:rounded-md"
                                       title={`${dateLabel.monthDay} ${dateLabel.weekday} ${hour}–${hour + 1}：暫無時段`}
                                     />
                                   )}
@@ -466,7 +470,7 @@ export default function Home() {
                   <section
                     key={date}
                     className={`overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm ${
-                      selectedVenue !== '全部' ? 'hidden sm:block' : ''
+                      selectedVenue !== '全部' ? 'hidden' : ''
                     }`}
                   >
                     <div className="border-b border-slate-200 bg-slate-50 px-3 py-2 sm:px-4 sm:py-3">
