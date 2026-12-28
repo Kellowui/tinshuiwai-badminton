@@ -224,8 +224,8 @@ export default function Home() {
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 to-emerald-50">
       <header className="bg-emerald-700 text-white shadow-lg">
-        <div className="max-w-[1600px] mx-auto px-4 py-5">
-          <h1 className="text-2xl md:text-3xl font-bold tracking-tight">
+        <div className="max-w-[1600px] mx-auto px-3 py-4 sm:px-4 sm:py-5">
+          <h1 className="text-xl font-bold tracking-tight sm:text-2xl md:text-3xl">
             🏸 天水圍羽毛球場空位
           </h1>
           <p className="text-emerald-100 text-sm mt-1">
@@ -234,17 +234,17 @@ export default function Home() {
         </div>
       </header>
 
-      <main className="max-w-[1600px] mx-auto px-4 py-6">
-        <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4 mb-6">
-          <div className="flex flex-wrap gap-4 items-end">
-            <div className="flex-1 min-w-[140px]">
+      <main className="max-w-[1600px] mx-auto px-3 py-4 sm:px-4 sm:py-6">
+        <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-3 sm:p-4 mb-4 sm:mb-6">
+          <div className="flex flex-col gap-3 sm:flex-row sm:gap-4 sm:items-end">
+            <div className="w-full sm:flex-1 sm:min-w-[140px]">
               <label className="block text-sm font-medium text-slate-600 mb-1">
                 場館
               </label>
               <select
                 value={selectedVenue}
                 onChange={(e) => setSelectedVenue(e.target.value)}
-                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+                className="w-full min-h-[44px] border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
               >
                 <option value="全部">全部場館</option>
                 {TARGET_VENUES.map((v) => (
@@ -255,7 +255,7 @@ export default function Home() {
               </select>
             </div>
 
-            <div className="flex gap-2">
+            <div className="flex w-full justify-between gap-2 sm:w-auto sm:justify-start">
               <div
                 className="flex rounded-lg border border-slate-300 bg-slate-100 p-1"
                 aria-label="選擇顯示方式"
@@ -266,7 +266,7 @@ export default function Home() {
                   aria-pressed={viewMode === 'list'}
                   aria-label="列表顯示"
                   title="列表顯示"
-                  className={`rounded-md p-2 transition-colors ${
+                  className={`h-11 w-11 rounded-md transition-colors flex items-center justify-center ${
                     viewMode === 'list'
                       ? 'bg-white text-slate-900 shadow-sm'
                       : 'text-slate-500 hover:text-slate-800'
@@ -291,7 +291,7 @@ export default function Home() {
                   aria-pressed={viewMode === 'grid'}
                   aria-label="網格顯示"
                   title="網格顯示"
-                  className={`rounded-md p-2 transition-colors ${
+                  className={`h-11 w-11 rounded-md transition-colors flex items-center justify-center ${
                     viewMode === 'grid'
                       ? 'bg-white text-slate-900 shadow-sm'
                       : 'text-slate-500 hover:text-slate-800'
@@ -318,7 +318,7 @@ export default function Home() {
                 disabled={loading}
                 aria-label={loading ? '正在重新整理' : '重新整理'}
                 title={loading ? '正在重新整理' : '重新整理'}
-                className="bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-400 text-white p-2.5 rounded-lg transition-colors"
+                className="h-11 w-11 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-400 text-white rounded-lg transition-colors flex items-center justify-center"
               >
                 <svg
                   aria-hidden="true"
@@ -368,7 +368,7 @@ export default function Home() {
         ) : (
           viewMode === 'grid' ? (
             <div className="space-y-4">
-              <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-slate-600">
                 <span className="font-medium text-slate-700">空位圖例：</span>
                 <span className="flex items-center gap-1.5">
                   <span className="h-3 w-3 rounded bg-emerald-100 ring-1 ring-emerald-300" />
@@ -403,8 +403,57 @@ export default function Home() {
                       </p>
                     </div>
 
-                    <div className="overflow-x-auto">
-                      <table className="w-full min-w-[1400px] border-collapse">
+                    <div className="p-3 sm:hidden">
+                      {gridVenues.map((venue) => (
+                        <div key={venue} className="mb-4 last:mb-0">
+                          <h2 className="mb-2 text-sm font-semibold text-slate-800">
+                            {venue}
+                          </h2>
+                          <div className="grid grid-cols-4 gap-1.5">
+                            {TIME_SLOTS.map((hour) => {
+                              const courts =
+                                venues?.get(venue)?.get(hour) ?? 0;
+                              return (
+                                <div
+                                  key={hour}
+                                  className="min-w-0 text-center"
+                                >
+                                  <p className="mb-1 text-[10px] leading-tight text-slate-500">
+                                    {String(hour).padStart(2, '0')}:00
+                                    <br />
+                                    – {String(hour + 1).padStart(2, '0')}:00
+                                  </p>
+                                  {courts > 0 ? (
+                                    <div
+                                      className={`flex h-10 items-center justify-center rounded-md border text-xs font-semibold ${getAvailabilityStyle(courts)}`}
+                                      title={`${venue} ${hour}–${hour + 1}：剩 ${courts} 場`}
+                                    >
+                                      {courts} 場
+                                    </div>
+                                  ) : (
+                                    <div
+                                      className="h-10 rounded-md bg-slate-50 ring-1 ring-slate-200"
+                                      title={`${venue} ${hour}–${hour + 1}：暫無時段`}
+                                    />
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                    <div
+                      className="hidden overflow-x-auto overscroll-x-contain touch-pan-x sm:block"
+                      role="region"
+                      aria-label={`${dateLabel.monthDay} 場館時段表`}
+                      tabIndex={0}
+                    >
+                      <table className="w-full min-w-[1400px] table-fixed border-collapse">
+                        <colgroup>
+                          <col className="w-[170px]" />
+                          <col span={16} />
+                        </colgroup>
                         <thead>
                           <tr>
                             <th className="sticky left-0 z-10 min-w-[170px] border-b border-r border-slate-200 bg-slate-50 px-3 py-2 text-left text-xs font-semibold text-slate-600">
