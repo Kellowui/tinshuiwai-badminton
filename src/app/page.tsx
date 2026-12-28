@@ -96,7 +96,8 @@ export default function Home() {
   const [data, setData] = useState<Session[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [selectedVenue, setSelectedVenue] = useState<string>('全部');
+  const [selectedVenue, setSelectedVenue] =
+    useState<string>('天暉路體育館');
   const [lastUpdated, setLastUpdated] = useState<string>('');
   const [dataSource, setDataSource] = useState<
     'live' | 'open-data' | null
