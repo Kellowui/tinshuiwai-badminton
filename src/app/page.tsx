@@ -396,7 +396,7 @@ export default function Home() {
                   <div className="overflow-x-hidden sm:overflow-x-auto">
                     <table className="w-full table-fixed border-collapse sm:min-w-[1400px]">
                     <colgroup>
-                      <col className="w-[68px] sm:w-[170px]" />
+                      <col className="w-[52px] sm:w-[120px]" />
                       <col span={16} />
                     </colgroup>
                     <thead>
