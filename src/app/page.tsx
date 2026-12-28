@@ -25,6 +25,8 @@ const API_URL =
   '/api/badminton?venues=' +
   encodeURIComponent(TARGET_VENUES.join(','));
 
+const TIME_SLOTS = Array.from({ length: 16 }, (_, index) => index + 7);
+
 function getDateKey(date: Date) {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, '0');
@@ -54,6 +56,21 @@ function formatGridDate(dateStr: string) {
   };
 }
 
+function getCourtCount(session: Session) {
+  const count = parseInt(session.Available_Courts, 10);
+  return Number.isFinite(count) ? count : 0;
+}
+
+function getAvailabilityStyle(courtCount: number) {
+  if (courtCount >= 4) {
+    return 'border-emerald-300 bg-emerald-100 text-emerald-900';
+  }
+  if (courtCount >= 2) {
+    return 'border-amber-300 bg-amber-100 text-amber-900';
+  }
+  return 'border-red-300 bg-red-100 text-red-900';
+}
+
 async function fetchCourtsFromApi(): Promise<{
   sessions: Session[];
   source: 'live' | 'open-data';
@@ -63,7 +80,7 @@ async function fetchCourtsFromApi(): Promise<{
   const json: Session[] = await res.json();
   const sessions = json.filter(
     (item) =>
-      TARGET_VENUES.some((v) => item.Venue_Name_TC?.includes(v)) &&
+      TARGET_VENUES.includes(item.Venue_Name_TC) &&
       parseInt(item.Available_Courts || '0', 10) > 0
   );
   return {
@@ -84,6 +101,7 @@ export default function Home() {
   const [dataSource, setDataSource] = useState<
     'live' | 'open-data' | null
   >(null);
+  const [viewMode, setViewMode] = useState<'list' | 'grid'>('grid');
 
   // 供「重新整理」與「重試」按鈕呼叫
   const handleRefresh = useCallback(async () => {
@@ -140,7 +158,7 @@ export default function Home() {
     return data
       .filter((d) => {
         if (!dates.includes(d.Available_Date)) return false;
-        if (selectedVenue !== '全部' && !d.Venue_Name_TC.includes(selectedVenue))
+        if (selectedVenue !== '全部' && d.Venue_Name_TC !== selectedVenue)
           return false;
         return true;
       })
@@ -169,6 +187,38 @@ export default function Home() {
     }
     return map;
   }, [dates, filtered]);
+
+  const availabilityByDate = useMemo(() => {
+    const map = new Map<
+      string,
+      Map<string, Map<number, number>>
+    >();
+
+    for (const item of filtered) {
+      const hour = parseInt(item.Session_Start_Time.slice(0, 2), 10);
+      if (!TIME_SLOTS.includes(hour)) continue;
+
+      let venues = map.get(item.Available_Date);
+      if (!venues) {
+        venues = new Map();
+        map.set(item.Available_Date, venues);
+      }
+
+      let hours = venues.get(item.Venue_Name_TC);
+      if (!hours) {
+        hours = new Map();
+        venues.set(item.Venue_Name_TC, hours);
+      }
+
+      const courts = getCourtCount(item);
+      hours.set(hour, Math.max(hours.get(hour) || 0, courts));
+    }
+
+    return map;
+  }, [filtered]);
+
+  const gridVenues =
+    selectedVenue === '全部' ? TARGET_VENUES : [selectedVenue];
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 to-emerald-50">
@@ -204,13 +254,86 @@ export default function Home() {
               </select>
             </div>
 
-            <button
-              onClick={handleRefresh}
-              disabled={loading}
-              className="bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-400 text-white px-5 py-2 rounded-lg text-sm font-medium transition-colors"
-            >
-              {loading ? '載入中…' : '重新整理'}
-            </button>
+            <div className="flex gap-2">
+              <div
+                className="flex rounded-lg border border-slate-300 bg-slate-100 p-1"
+                aria-label="選擇顯示方式"
+              >
+                <button
+                  type="button"
+                  onClick={() => setViewMode('list')}
+                  aria-pressed={viewMode === 'list'}
+                  aria-label="列表顯示"
+                  title="列表顯示"
+                  className={`rounded-md p-2 transition-colors ${
+                    viewMode === 'list'
+                      ? 'bg-white text-slate-900 shadow-sm'
+                      : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  <svg
+                    aria-hidden="true"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    className="h-5 w-5"
+                  >
+                    <path d="M8 6h13M8 12h13M8 18h13" />
+                    <path d="M3 6h.01M3 12h.01M3 18h.01" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('grid')}
+                  aria-pressed={viewMode === 'grid'}
+                  aria-label="網格顯示"
+                  title="網格顯示"
+                  className={`rounded-md p-2 transition-colors ${
+                    viewMode === 'grid'
+                      ? 'bg-white text-slate-900 shadow-sm'
+                      : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  <svg
+                    aria-hidden="true"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    className="h-5 w-5"
+                  >
+                    <rect x="3" y="3" width="7" height="7" rx="1" />
+                    <rect x="14" y="3" width="7" height="7" rx="1" />
+                    <rect x="3" y="14" width="7" height="7" rx="1" />
+                    <rect x="14" y="14" width="7" height="7" rx="1" />
+                  </svg>
+                </button>
+              </div>
+
+              <button
+                onClick={handleRefresh}
+                disabled={loading}
+                aria-label={loading ? '正在重新整理' : '重新整理'}
+                title={loading ? '正在重新整理' : '重新整理'}
+                className="bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-400 text-white p-2.5 rounded-lg transition-colors"
+              >
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className={`h-5 w-5 ${loading ? 'animate-spin' : ''}`}
+                >
+                  <path d="M20 11a8.1 8.1 0 0 0-15.5-2M4 4v5h5" />
+                  <path d="M4 13a8.1 8.1 0 0 0 15.5 2M20 20v-5h-5" />
+                </svg>
+              </button>
+            </div>
           </div>
 
           {lastUpdated && (
@@ -242,6 +365,104 @@ export default function Home() {
             </button>
           </div>
         ) : (
+          viewMode === 'grid' ? (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
+                <span className="font-medium text-slate-700">空位圖例：</span>
+                <span className="flex items-center gap-1.5">
+                  <span className="h-3 w-3 rounded bg-emerald-100 ring-1 ring-emerald-300" />
+                  4 場或以上
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="h-3 w-3 rounded bg-amber-100 ring-1 ring-amber-300" />
+                  2–3 場
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="h-3 w-3 rounded bg-red-100 ring-1 ring-red-300" />
+                  1 場
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="h-3 w-3 rounded bg-slate-50 ring-1 ring-slate-200" />
+                  暫無時段
+                </span>
+              </div>
+
+              {dates.map((date) => {
+                const dateLabel = formatGridDate(date);
+                const venues = availabilityByDate.get(date);
+
+                return (
+                  <section
+                    key={date}
+                    className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm"
+                  >
+                    <div className="border-b border-slate-200 bg-slate-50 px-4 py-3">
+                      <p className="font-bold text-slate-800">
+                        {dateLabel.monthDay} · {dateLabel.weekday}
+                      </p>
+                    </div>
+
+                    <div className="overflow-x-auto">
+                      <table className="w-full min-w-[1400px] border-collapse">
+                        <thead>
+                          <tr>
+                            <th className="sticky left-0 z-10 min-w-[170px] border-b border-r border-slate-200 bg-slate-50 px-3 py-2 text-left text-xs font-semibold text-slate-600">
+                              場館
+                            </th>
+                            {TIME_SLOTS.map((hour) => (
+                              <th
+                                key={hour}
+                                className="min-w-[76px] border-b border-r border-slate-200 bg-slate-50 px-1 py-2 text-center text-xs font-semibold text-slate-600 last:border-r-0"
+                              >
+                                {String(hour).padStart(2, '0')}:00{' – '}
+                                {String(hour + 1).padStart(2, '0')}:00
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {gridVenues.map((venue) => (
+                            <tr key={venue}>
+                              <th
+                                scope="row"
+                                className="sticky left-0 z-10 border-b border-r border-slate-200 bg-white px-3 py-3 text-left text-sm font-semibold text-slate-800"
+                              >
+                                {venue}
+                              </th>
+                              {TIME_SLOTS.map((hour) => {
+                                const courts =
+                                  venues?.get(venue)?.get(hour) ?? 0;
+                                return (
+                                  <td
+                                    key={hour}
+                                    className="border-b border-r border-slate-200 p-1 last:border-r-0"
+                                  >
+                                    {courts > 0 ? (
+                                      <div
+                                        className={`flex h-10 items-center justify-center rounded-md border text-xs font-semibold ${getAvailabilityStyle(courts)}`}
+                                        title={`${venue} ${hour}–${hour + 1}：剩 ${courts} 場`}
+                                      >
+                                        {courts} 場
+                                      </div>
+                                    ) : (
+                                      <div
+                                        className="h-10 rounded-md bg-slate-50"
+                                        title={`${venue} ${hour}–${hour + 1}：暫無時段`}
+                                      />
+                                    )}
+                                  </td>
+                                );
+                              })}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </section>
+                );
+              })}
+            </div>
+          ) : (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
             {dates.map((date) => {
               const venues = groupedByDate.get(date) ?? new Map<string, Session[]>();
@@ -315,6 +536,7 @@ export default function Home() {
               );
             })}
           </div>
+          )
         )}
       </main>
     </div>
