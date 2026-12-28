@@ -443,12 +443,12 @@ export default function Home() {
                                   >
                                     {courts > 0 ? (
                                       <div
-                                        className={`aspect-square w-full rounded-sm border ${getAvailabilityStyle(courts)}`}
+                                        className={`mx-auto h-2 w-2 rounded-full border ${getAvailabilityStyle(courts)}`}
                                         title={`${venue} ${hour}–${hour + 1}：剩 ${courts} 場`}
                                       />
                                     ) : (
                                       <div
-                                        className="aspect-square w-full rounded-sm bg-slate-50"
+                                        className="mx-auto h-2 w-2 rounded-full bg-slate-50"
                                         title={`${venue} ${hour}–${hour + 1}：暫無時段`}
                                       />
                                     )}
